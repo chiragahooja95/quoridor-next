@@ -667,23 +667,9 @@ export class GameScene extends (globalThis.Phaser?.Scene ?? class {}) {
     }
   }
 
-  async _submitOnlineMove(action) {
-    if (!this._rtdbGame || !this.roomCode) return;
-    this.animating = true;
-    try {
-      const gameRef = fbRtdb.ref(`games/${this.roomCode}`);
-      if (action.type === 'move') {
-        await submitMove(gameRef, this._rtdbGame, { type: 'pawn', position: action.pos }, this.playerSlot);
-      } else {
-        const w = action.wall;
-        // Include slot in key for wall attribution: "r_c_O_SLOT"
-        const wallKey = `${w.row}_${w.col}_${w.orientation}_${this.playerSlot}`;
-        await submitMove(gameRef, this._rtdbGame, { type: 'wall', wallKey }, this.playerSlot);
-      }
-    } catch (e) {
-      console.error('Move failed:', e);
-    }
-    this.animating = false;
+  async _submitOnlineMove(_action) {
+    // Online multiplayer not yet implemented
+    console.warn('Online move submission not implemented');
   }
 
   // ── Game over ────────────────────────────────────────────────────────────────
@@ -691,19 +677,8 @@ export class GameScene extends (globalThis.Phaser?.Scene ?? class {}) {
     const won = this.state.phase === 'human_wins';
     this._showGameOverPanel(won ? 'YOU WIN!' : 'AI WINS', won);
 
-    // Record stats
     if (this.gameMode === 'vsAI') {
-      const user = getCurrentUser();
-      if (user && user.uid && !user.isAnonymous) {
-        const durationSec = Math.round((Date.now() - this._gameStartTime) / 1000);
-        const moveCount = (this.state.humanWalls.length + this.state.aiWalls.length +
-          (4 - this.state.human.row) + (4 - this.state.ai.row));
-        fbDb.collection('users').doc(user.uid).update({
-          totalGames: firebase.firestore.FieldValue.increment(1),
-          wins:       firebase.firestore.FieldValue.increment(won ? 1 : 0),
-          losses:     firebase.firestore.FieldValue.increment(won ? 0 : 1),
-        }).catch(() => {});
-      }
+      recordGameResult(won).catch(() => {});
     }
   }
 
@@ -716,24 +691,8 @@ export class GameScene extends (globalThis.Phaser?.Scene ?? class {}) {
                             : (won ? 'YOU WIN!' : 'YOU LOSE');
     this._showGameOverPanel(title, won);
 
-    // Record ELO
-    if (myUid && game.playerA && game.playerB && game.status === 'finished') {
-      const opUid = myUid === game.playerA ? game.playerB : game.playerA;
-      fbDb.collection('users').doc(myUid).get().then(mySnap => {
-        fbDb.collection('users').doc(opUid).get().then(opSnap => {
-          if (mySnap.exists && opSnap.exists) {
-            const myElo = mySnap.data().elo;
-            const opElo = opSnap.data().elo;
-            const durationSec = Math.round((Date.now() - this._gameStartTime) / 1000);
-            recordMatchResult(myUid, opUid, game.winner, {
-              eloA: myUid === game.playerA ? myElo : opElo,
-              eloB: myUid === game.playerB ? myElo : opElo,
-              moveCount: game.moveCount || 0,
-              durationSec,
-            }).catch(() => {});
-          }
-        });
-      });
+    if (myUid && game.status === 'finished') {
+      recordGameResult(won).catch(() => {});
     }
   }
 
